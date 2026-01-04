@@ -63,6 +63,10 @@ func (h *handler) SignUp(w http.ResponseWriter, r *http.Request) {
 		Password: req.Password,
 	}
 
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_, _ = w.Write([]byte("User registered"))
+
+	json.NewEncoder(w).Encode(map[string]string{
+		"message": "User created successfully",
+	})
 }

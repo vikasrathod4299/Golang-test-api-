@@ -2,8 +2,11 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 )
 
 func main() {
@@ -18,7 +21,10 @@ func main() {
 		logger: logger,
 	}
 
-	if err := api.run(api.mount()); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if err := api.run(ctx); err != nil {
 		logger.Error("Error starting server", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
