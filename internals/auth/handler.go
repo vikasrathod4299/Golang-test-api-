@@ -3,70 +3,69 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
-	"sync"
 )
 
-type handler struct {
+type Handler struct {
 	service Service
 	logger  *slog.Logger
 }
 
-func NewHandler(service Service, logger *slog.Logger) *handler {
-	return &handler{
+func NewHandler(service Service, logger *slog.Logger) *Handler {
+	return &Handler{
 		service: service,
 		logger:  logger,
 	}
 }
 
-type SignUPRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-type User struct {
-	Email    string
-	Password string
-}
-
-var (
-	users = make(map[string]User)
-	mu    sync.Mutex
-)
-
-func (h *handler) SignUp(w http.ResponseWriter, r *http.Request) {
-	var req SignUPRequest
+func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
+	var req SignUpRequest
 
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&req); err != nil {
-		http.Error(w, "Invliad json body", http.StatusBadRequest)
+		h.respondError(w, "Invlid JSON body", http.StatusBadRequest, nil)
 		return
 	}
 
 	if decoder.More() {
-		http.Error(w, "Multiple josn objects not allowed", http.StatusBadRequest)
+		h.respondError(w, "Multiple JSON objects not allowed", http.StatusBadRequest, nil)
 		return
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
-
-	if _, exists := users[req.Email]; exists {
-		http.Error(w, "User already exists", http.StatusConflict)
+	if validationErrors := req.Validate(); len(validationErrors) > 0 {
+		h.respondError(w, "Validation failed", http.StatusBadRequest, validationErrors)
 		return
 	}
-	users[req.Email] = User{
-		Email:    req.Email,
-		Password: req.Password,
+
+	user, err := h.service.SignUp(r.Context(), &req)
+	if err != nil {
+		if errors.Is(err, ErrUserExists) {
+			h.respondError(w, "User already exists", http.StatusConflict, nil)
+		}
+		h.logger.Error("SignUp failed", slog.String("error", err.Error()))
+		h.respondError(w, "Internal server error", http.StatusInternalServerError, nil)
+		return
 	}
 
+	h.respondJSON(w, http.StatusCreated, SignUpResponse{
+		Message: "User created successfully",
+		UserId:  user.ID,
+	})
+}
+
+func (h *Handler) respondJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(data)
+}
 
-	json.NewEncoder(w).Encode(map[string]string{
-		"message": "User created successfully",
+func (h *Handler) respondError(w http.ResponseWriter, message string, status int, details map[string]string) {
+	h.respondJSON(w, status, ErrorResponse{
+		Error:   message,
+		Details: details,
 	})
 }

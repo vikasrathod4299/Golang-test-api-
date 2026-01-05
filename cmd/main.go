@@ -15,7 +15,6 @@ func main() {
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-
 	api := application{
 		config: cfg,
 		logger: logger,

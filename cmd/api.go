@@ -25,7 +25,8 @@ func (app *application) mount() http.Handler {
 		w.Write([]byte("All is well!"))
 	})
 
-	authHandler := auth.NewHandler(nil, app.logger)
+	authService := auth.NewService()
+	authHandler := auth.NewHandler(authService, app.logger)
 
 	r.Post("/sign-up", authHandler.SignUp)
 
