@@ -8,7 +8,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5"
+	repo "github.com/vikasrathod4299/test-web-server/internals/adapters/sqlc"
 	"github.com/vikasrathod4299/test-web-server/internals/auth"
+	"github.com/vikasrathod4299/test-web-server/internals/products"
 )
 
 func (app *application) mount() http.Handler {
@@ -25,10 +28,18 @@ func (app *application) mount() http.Handler {
 		w.Write([]byte("All is well!"))
 	})
 
-	authService := auth.NewService()
+	authService := auth.NewService(repo.New(app.db))
 	authHandler := auth.NewHandler(authService, app.logger)
 
+	productsService := products.NewService()
+	productsHandler := products.NewHandler(productsService, app.logger)
+
+	// Auth routes
 	r.Post("/sign-up", authHandler.SignUp)
+	r.Post("/sign-in", authHandler.SignIn)
+
+	// Products routes
+	r.Get("/products", productsHandler.ListProducts)
 
 	return r
 }
@@ -73,9 +84,14 @@ func (app *application) run(ctx context.Context) error {
 type application struct {
 	config *config
 	logger *slog.Logger
+	db     *pgx.Conn
 }
 
 type config struct {
-	addr  string
-	dbURL string
+	addr string
+	db   dbConfig
+}
+
+type dbConfig struct {
+	dsn string
 }

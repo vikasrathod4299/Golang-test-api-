@@ -2,10 +2,11 @@
 package auth
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+
+	"github.com/vikasrathod4299/test-web-server/internals/httpx"
 )
 
 type Handler struct {
@@ -23,49 +24,51 @@ func NewHandler(service Service, logger *slog.Logger) *Handler {
 func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 	var req SignUpRequest
 
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-
-	if err := decoder.Decode(&req); err != nil {
-		h.respondError(w, "Invlid JSON body", http.StatusBadRequest, nil)
-		return
-	}
-
-	if decoder.More() {
-		h.respondError(w, "Multiple JSON objects not allowed", http.StatusBadRequest, nil)
-		return
-	}
-
-	if validationErrors := req.Validate(); len(validationErrors) > 0 {
-		h.respondError(w, "Validation failed", http.StatusBadRequest, validationErrors)
+	if httpx.DecodeAndValidate(w, r, &req) {
 		return
 	}
 
 	user, err := h.service.SignUp(r.Context(), &req)
 	if err != nil {
-		if errors.Is(err, ErrUserExists) {
-			h.respondError(w, "User already exists", http.StatusConflict, nil)
-		}
 		h.logger.Error("SignUp failed", slog.String("error", err.Error()))
-		h.respondError(w, "Internal server error", http.StatusInternalServerError, nil)
+		if errors.Is(err, ErrUserExists) {
+			httpx.RespondError(w, "User already exists", http.StatusConflict, nil)
+			return
+		}
+		httpx.RespondError(w, "Internal server error", http.StatusInternalServerError, nil)
 		return
 	}
 
-	h.respondJSON(w, http.StatusCreated, SignUpResponse{
+	httpx.RespondJSON(w, http.StatusCreated, SignUpResponse{
 		Message: "User created successfully",
 		UserId:  user.ID,
 	})
 }
 
-func (h *Handler) respondJSON(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
-}
+func (h *Handler) SignIn(w http.ResponseWriter, r *http.Request) {
+	var req SignInRequest
+	if !httpx.DecodeAndValidate(w, r, &req) {
+		return
+	}
 
-func (h *Handler) respondError(w http.ResponseWriter, message string, status int, details map[string]string) {
-	h.respondJSON(w, status, ErrorResponse{
-		Error:   message,
-		Details: details,
+	user, err := h.service.SignIn(r.Context(), &req)
+	if err != nil {
+		h.logger.Error("SignIn failed", slog.String("error", err.Error()))
+		if errors.Is(err, ErrUserNotExist) {
+			httpx.RespondError(w, "User not found!", http.StatusBadRequest, nil)
+			return
+		}
+		if errors.Is(err, ErrInValidCredentials) {
+			httpx.RespondError(w, "Invalid email or password", http.StatusUnauthorized, nil)
+			return
+		}
+		httpx.RespondError(w, "Internal server error", http.StatusInternalServerError, nil)
+		return
+	}
+
+	httpx.RespondJSON(w, http.StatusOK, SignInResponse{
+		Message: "Sign in successful",
+		UserId:  string(user.ID),
 	})
+	return
 }
